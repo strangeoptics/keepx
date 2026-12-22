@@ -5,24 +5,54 @@ installConsoleCapture();
 
 const express = require("express");
 const cors = require("cors");
-const { PORT, MEDIA_DIR, FRONTEND_DIR, TELEGRAM_BOT_TOKEN, TELEGRAM_CHANNEL_ID } = require("./config");
-const { initDb, getTelegramLastUpdateId, saveTelegramLastUpdateId } = require("./db");
+const {
+  PORT,
+  MEDIA_DIR,
+  FRONTEND_DIR,
+  TELEGRAM_BOT_TOKEN,
+  TELEGRAM_CHANNEL_ID,
+  TELEGRAM_API_ID,
+  TELEGRAM_API_HASH,
+  TELEGRAM_SESSION
+} = require("./config");
+const {
+  initDb,
+  getTelegramLastUpdateId,
+  saveTelegramLastUpdateId,
+  getTelegramLastMessageId,
+  saveTelegramLastMessageId
+} = require("./db");
 const tweetsRouter = require("./routes/tweets");
 const importRouter = require("./routes/import");
 const backupRouter = require("./routes/backup");
 const { importTweets } = require("./services/importer");
 const { createTelegramPoller } = require("./services/telegram");
+const { createTelegramClientSync } = require("./services/telegram-client");
 
 const app = express();
-const telegramPoller = TELEGRAM_BOT_TOKEN && TELEGRAM_CHANNEL_ID
-  ? createTelegramPoller({
-    token: TELEGRAM_BOT_TOKEN,
+const hasTelegramClientConfig = Boolean(
+  TELEGRAM_API_ID && TELEGRAM_API_HASH && TELEGRAM_SESSION && TELEGRAM_CHANNEL_ID
+);
+const hasTelegramBotConfig = Boolean(TELEGRAM_BOT_TOKEN && TELEGRAM_CHANNEL_ID);
+const telegramSync = hasTelegramClientConfig
+  ? createTelegramClientSync({
+    apiId: TELEGRAM_API_ID,
+    apiHash: TELEGRAM_API_HASH,
+    session: TELEGRAM_SESSION,
     channelId: TELEGRAM_CHANNEL_ID,
     importTweets,
-    getLastUpdateId: getTelegramLastUpdateId,
-    saveLastUpdateId: saveTelegramLastUpdateId
+    getLastMessageId: getTelegramLastMessageId,
+    saveLastMessageId: saveTelegramLastMessageId
   })
-  : null;
+  : (hasTelegramBotConfig
+    ? createTelegramPoller({
+      token: TELEGRAM_BOT_TOKEN,
+      channelId: TELEGRAM_CHANNEL_ID,
+      importTweets,
+      getLastUpdateId: getTelegramLastUpdateId,
+      saveLastUpdateId: saveTelegramLastUpdateId
+    })
+    : null);
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
@@ -47,12 +77,16 @@ async function startServer() {
     console.log(`Logging to ${LOG_FILE}`);
   });
 
-  if (telegramPoller) {
-    telegramPoller.start().catch((error) => {
+  if (telegramSync) {
+    telegramSync.start().catch((error) => {
       console.error(`Telegram integration could not start: ${error.message}`);
     });
-  } else if (TELEGRAM_BOT_TOKEN || TELEGRAM_CHANNEL_ID) {
-    console.warn("Telegram integration is disabled: set both TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID");
+  } else if (
+    TELEGRAM_API_ID || TELEGRAM_API_HASH || TELEGRAM_SESSION || TELEGRAM_BOT_TOKEN || TELEGRAM_CHANNEL_ID
+  ) {
+    console.warn(
+      "Telegram integration is disabled: set TELEGRAM_CHANNEL_ID plus either (TELEGRAM_API_ID, TELEGRAM_API_HASH, TELEGRAM_SESSION) or TELEGRAM_BOT_TOKEN"
+    );
   }
 
   let shuttingDown = false;
@@ -65,7 +99,7 @@ async function startServer() {
     setTimeout(() => process.exit(0), 3000).unref();
     server.close(() => process.exit(0));
     server.closeAllConnections();
-    await telegramPoller?.stop();
+    await telegramSync?.stop();
     process.exit(0);
   }
   process.on("SIGINT", shutdown);

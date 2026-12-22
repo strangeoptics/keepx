@@ -275,6 +275,7 @@ function createTelegramPoller({
 }
 
 module.exports = {
+  collectTweetUrls,
   createTelegramApi,
   createTelegramPoller,
   extractTweetUrls,

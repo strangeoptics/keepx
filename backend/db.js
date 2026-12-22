@@ -454,6 +454,18 @@ function saveTelegramLastUpdateId(updateId) {
   );
 }
 
+async function getTelegramLastMessageId() {
+  const row = await get("SELECT value FROM telegram_state WHERE key = 'last_message_id'");
+  return row ? Number(row.value) : null;
+}
+
+function saveTelegramLastMessageId(messageId) {
+  return run(
+    "INSERT INTO telegram_state (key, value) VALUES ('last_message_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [String(messageId)]
+  );
+}
+
 const EXPORT_BATCH_SIZE = 500;
 
 async function streamDatabaseJsonl(writeLine) {
@@ -607,14 +619,14 @@ async function importDatabaseJsonl(jsonlText) {
 
     for (const record of records) {
       if (record.type === "telegram_state") {
-        if (record.key === "last_update_id") {
-          const existing = await get("SELECT value FROM telegram_state WHERE key = 'last_update_id'");
+        if (record.key === "last_update_id" || record.key === "last_message_id") {
+          const existing = await get("SELECT value FROM telegram_state WHERE key = ?", [record.key]);
           const incomingNum = Number(record.value);
           const existingNum = existing ? Number(existing.value) : NaN;
           if (!existing || (Number.isFinite(incomingNum) && (!Number.isFinite(existingNum) || incomingNum > existingNum))) {
             await run(
-              "INSERT INTO telegram_state (key, value) VALUES ('last_update_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-              [record.value]
+              "INSERT INTO telegram_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+              [record.key, record.value]
             );
             telegramStateRestored += 1;
           }
@@ -745,6 +757,8 @@ module.exports = {
   deleteTweet,
   getTelegramLastUpdateId,
   saveTelegramLastUpdateId,
+  getTelegramLastMessageId,
+  saveTelegramLastMessageId,
   streamDatabaseJsonl,
   exportDatabaseJsonl,
   importDatabaseJsonl

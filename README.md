@@ -93,11 +93,32 @@ Zum Beenden des Servers (oder über ein zweites Terminal):
 
 ## Optionale Telegram-Integration
 
-KeepX kann neue Beiträge in einem Telegram-Kanal automatisch nach X/Twitter-Status-Links durchsuchen und archivieren:
+KeepX kann Beiträge in einem Telegram-Kanal automatisch nach X/Twitter-Status-Links durchsuchen und archivieren. Es stehen zwei Modi zur Verfügung:
 
-1. Erstelle einen Bot über `@BotFather` auf Telegram und füge ihn als Administrator zu deinem Kanal hinzu (mit Berechtigung zum Lesen von Kanalbeiträgen).
-2. Stelle sicher, dass für den Bot kein Webhook aktiv ist (KeepX nutzt Long Polling).
-3. Setze vor dem Start die Umgebungsvariablen `TELEGRAM_BOT_TOKEN` und `TELEGRAM_CHANNEL_ID` (numerische ID wie `-1001234567890` oder `@kanalname`):
+### 1. Telegram Client API / MTProto (empfohlen – kein 24h-Limit)
+
+Liest beim Start lückenlos die komplette Kanal-Historie ab der zuletzt verarbeiteten Nachrichten-ID nach und reagiert zusätzlich live auf neue Posts – auch wenn der Server Tage oder Wochen aus war:
+
+1. Erstelle auf [my.telegram.org](https://my.telegram.org) eine App, um `API ID` und `API Hash` zu erhalten.
+2. Führe einmalig das Login-Skript aus, um den Session-String zu erzeugen (listet auch direkt deine Kanäle mit ihrer ID auf):
+
+```powershell
+npm --prefix backend run telegram:login
+```
+
+3. Setze vor dem Start die vier Umgebungsvariablen (Session-String wie ein Passwort behandeln und nie committen):
+
+```powershell
+$env:TELEGRAM_API_ID = "12345678"
+$env:TELEGRAM_API_HASH = "dein-api-hash"
+$env:TELEGRAM_SESSION = "dein-session-string"
+$env:TELEGRAM_CHANNEL_ID = "-1001234567890"
+npm --prefix backend start
+```
+
+### 2. Telegram Bot API (Fallback)
+
+Alternativ kann weiterhin ein Bot (via `@BotFather`, ohne aktiven Webhook) genutzt werden. Hierbei speichert Telegram verpasste Updates allerdings nur 24 Stunden:
 
 ```powershell
 $env:TELEGRAM_BOT_TOKEN = "dein-bot-token"
@@ -105,7 +126,7 @@ $env:TELEGRAM_CHANNEL_ID = "-1001234567890"
 npm --prefix backend start
 ```
 
-Sind die Variablen nicht gesetzt, bleibt das Telegram-Polling deaktiviert und alle anderen Funktionen arbeiten normal weiter.
+Sind die Variablen nicht gesetzt, bleibt die Telegram-Integration deaktiviert und alle anderen Funktionen arbeiten normal weiter.
 
 ---
 

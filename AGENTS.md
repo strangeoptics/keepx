@@ -23,9 +23,13 @@ backend/
     media.js       Media download/save/removal (collectMedia, removeMediaFiles)
     importer.js    fxtwitter import (importTweets)
     telegram.js    Telegram Bot API polling and channel tweet-link detection
+    telegram-client.js Telegram Client API (MTProto/GramJS) history sync and live monitoring
     links.js       Normalize and deduplicate tweet links before storage
+  scripts/
+    telegram-login.js Interactive one-time MTProto login helper to generate TELEGRAM_SESSION
   tests/
-    telegram.test.js Telegram integration unit tests (mock API)
+    telegram.test.js Telegram Bot API unit tests (mock API)
+    telegram-client.test.js Telegram MTProto client sync unit tests (mock client)
   package.json     Backend dependencies and the `start` script
   storage/media/   Downloaded images/videos (git-ignored, user data)
   tweets.db*       SQLite database and WAL files (user data, NOT git-ignored yet)
@@ -82,7 +86,7 @@ Tables: `tweets` (including optional personal `notes`), `media`, `tweet_links`, 
 - Search terms of 3+ characters use FTS (`MATCH`), shorter terms fall back to `LIKE`.
 - Sort order is `datetime(COALESCE(created_at, saved_at)) DESC, id DESC`. The pagination cursor is `"<sort_key>|<id>"`. `SORT_KEY_SQL` must match the expression index `idx_tweets_sort`.
 - Media rows store only the file name in `local_path` (files are named `<tweetId>_<n><ext>` and served at `/media/<file>`).
-- `telegram_state` stores the most recently processed Telegram update ID so polling resumes safely after a restart.
+- `telegram_state` stores the most recently processed Telegram update ID (`last_update_id` for Bot API) or message ID (`last_message_id` for MTProto Client API) so syncing resumes safely after a restart.
 
 ## 2. Environment & Core Commands
 
@@ -107,19 +111,24 @@ There is no file watcher. After changes:
 
 ### Optional Telegram import
 
-Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHANNEL_ID` in the backend process environment before starting the server. The channel ID can be its numeric Telegram ID (for example, `-1001234567890`) or its public username prefixed with `@`. Do not put the bot token in source files or logs.
+Two modes are supported (configured via environment variables before starting the backend):
 
-Create a bot with BotFather, add it to the channel, and ensure it can receive channel posts. The backend uses Telegram Bot API long polling; remove any configured webhook for the bot before enabling this integration. Only new channel posts are scanned, and only direct X/Twitter status links are imported. Existing posts are not backfilled. Failed imports are retried, and successfully processed update progress persists in the existing SQLite database. If either environment variable is missing, Telegram polling stays disabled and the manual dashboard import continues to work.
-
-For a PowerShell session, set the variables before starting the backend:
+1. **Telegram Client API / MTProto (recommended):** Reads the channel history retroactively from `last_message_id` on every startup and listens for new channel messages in real time, so messages are never lost even if the server is offline for days or weeks.
+   - Obtain `api_id` and `api_hash` at `https://my.telegram.org`.
+   - Run `npm --prefix backend run telegram:login` once to sign in and print `TELEGRAM_SESSION` (plus available channels and their numeric IDs). Never commit `TELEGRAM_SESSION` or put it in logs.
+   - Set `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_SESSION`, and `TELEGRAM_CHANNEL_ID` (numeric ID like `-1001234567890` or `@username`).
 
 ```powershell
-$env:TELEGRAM_BOT_TOKEN = "your-bot-token"
+$env:TELEGRAM_API_ID = "12345678"
+$env:TELEGRAM_API_HASH = "your-api-hash"
+$env:TELEGRAM_SESSION = "your-session-string"
 $env:TELEGRAM_CHANNEL_ID = "-1001234567890"
 npm --prefix backend start
 ```
 
-Alternatively, run `.\start-telegram.ps1` from the repository root. Enter the bot token and channel ID directly in the two variables at the top of the script; it is excluded from Git by `.gitignore`, so never remove it from there. Unset either variable to disable Telegram polling for that process. The first startup after this change creates the non-destructive `telegram_state` table in the existing database.
+2. **Telegram Bot API (fallback):** Used when `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHANNEL_ID` are set without the MTProto variables. Uses long polling (remove any webhook first); Telegram only retains missed bot updates for 24 hours.
+
+Alternatively, run `.\start-telegram.ps1` from the repository root (excluded from Git by `.gitignore`, never remove it from there). Unset the variables to disable Telegram syncing for that process. Failed imports are retried, and progress persists in `telegram_state` in SQLite.
 
 ### Shell notes (PowerShell 5.1)
 
