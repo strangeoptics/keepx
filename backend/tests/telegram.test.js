@@ -5,6 +5,7 @@ const {
   createTelegramApi,
   createTelegramPoller,
   extractTweetUrls,
+  extractTweetUrlsFromExport,
   processTelegramUpdate
 } = require("../services/telegram");
 
@@ -202,4 +203,33 @@ test("processTelegramUpdate skips permanent failures without blocking the queue"
   assert.equal(results.length, 2);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /skipped permanent failure/);
+});
+
+test("extractTweetUrlsFromExport extracts and deduplicates tweet URLs from Telegram Desktop JSON", () => {
+  const exportData = {
+    name: "keepX_input",
+    messages: [
+      { id: 1, type: "service", text: "" },
+      { id: 2, type: "message", text: "Check https://twitter.com/alice/status/111 and https://example.com/status/999" },
+      {
+        id: 3,
+        type: "message",
+        text: [
+          "Link: ",
+          { type: "link", text: "https://mobile.x.com/bob/status/222" },
+          " ",
+          { type: "text_link", text: "tweet", href: "https://x.com/alice/status/111" }
+        ],
+        text_entities: [
+          { type: "text_link", text: "hidden", href: "https://x.com/carol/status/333" }
+        ]
+      }
+    ]
+  };
+
+  assert.deepEqual(extractTweetUrlsFromExport(exportData), [
+    "https://x.com/alice/status/111",
+    "https://x.com/bob/status/222",
+    "https://x.com/carol/status/333"
+  ]);
 });

@@ -963,9 +963,14 @@ const importForm = document.getElementById("importForm");
 const importUrls = document.getElementById("importUrls");
 const importResults = document.getElementById("importResults");
 const importSubmitBtn = document.getElementById("importSubmitBtn");
+const telegramImportForm = document.getElementById("telegramImportForm");
+const telegramFileInput = document.getElementById("telegramFileInput");
+const telegramImportResults = document.getElementById("telegramImportResults");
+const telegramImportSubmitBtn = document.getElementById("telegramImportSubmitBtn");
 
 document.getElementById("importBtn").addEventListener("click", () => {
   importResults.innerHTML = "";
+  telegramImportResults.innerHTML = "";
   importDialog.showModal();
   importUrls.focus();
 });
@@ -1010,6 +1015,73 @@ importForm.addEventListener("submit", async (event) => {
   } finally {
     importSubmitBtn.disabled = false;
     importSubmitBtn.textContent = "Importieren";
+  }
+});
+
+telegramFileInput.addEventListener("change", () => {
+  telegramImportResults.innerHTML = "";
+});
+
+telegramImportForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const file = telegramFileInput.files && telegramFileInput.files[0];
+  if (!file) {
+    telegramImportResults.textContent = "Bitte zuerst eine result.json-Datei auswaehlen.";
+    telegramImportResults.className = "mt-3 max-h-40 overflow-y-auto text-sm text-rose-600";
+    return;
+  }
+
+  telegramImportSubmitBtn.disabled = true;
+  telegramImportSubmitBtn.textContent = "Importiere...";
+  telegramImportResults.textContent = "Import laeuft, bitte warten...";
+  telegramImportResults.className = "mt-3 max-h-40 overflow-y-auto text-sm text-slate-600";
+
+  try {
+    const rawJson = await file.text();
+    const response = await fetch(`${API_BASE}/import/telegram`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: rawJson
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || `HTTP ${response.status}`);
+    }
+
+    telegramImportResults.innerHTML = "";
+    telegramImportResults.className = "mt-3 max-h-40 overflow-y-auto text-sm";
+
+    const summary = document.createElement("div");
+    if (data.total_urls === 0) {
+      summary.className = "text-slate-600";
+      summary.textContent = "Keine Tweet-Links im Telegram-Export gefunden.";
+    } else {
+      summary.className = data.failed > 0 ? "text-amber-700 font-medium" : "text-teal-700 font-medium";
+      summary.textContent =
+        `Export-Import abgeschlossen: ${data.imported} neu, ${data.skipped} bereits vorhanden, ${data.failed} fehlgeschlagen (${data.total_urls} Links).`;
+    }
+    telegramImportResults.appendChild(summary);
+
+    for (const result of data.results || []) {
+      if (result.ok) {
+        continue;
+      }
+      const row = document.createElement("div");
+      row.className = "break-all py-0.5 text-rose-600";
+      row.textContent = `Fehler: ${result.url} (${result.error})`;
+      telegramImportResults.appendChild(row);
+    }
+
+    telegramFileInput.value = "";
+    if (data.imported > 0) {
+      await loadTweets({ reset: true });
+    }
+  } catch (error) {
+    telegramImportResults.textContent = `Import fehlgeschlagen: ${error.message}`;
+    telegramImportResults.className = "mt-3 max-h-40 overflow-y-auto text-sm text-rose-600";
+  } finally {
+    telegramImportSubmitBtn.disabled = false;
+    telegramImportSubmitBtn.textContent = "result.json importieren";
   }
 });
 

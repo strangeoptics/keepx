@@ -36,6 +36,27 @@ function normalizeTweetUrl(value) {
   return match ? `https://x.com/${match[1]}/status/${match[2]}` : null;
 }
 
+function collectTweetUrls(candidates) {
+  const urls = new Set();
+  for (const candidate of candidates) {
+    if (!candidate) {
+      continue;
+    }
+    TWEET_LINK_PATTERN.lastIndex = 0;
+    for (const match of String(candidate).matchAll(TWEET_LINK_PATTERN)) {
+      const url = normalizeTweetUrl(match[0]);
+      if (url) {
+        urls.add(url);
+      }
+    }
+    const directUrl = normalizeTweetUrl(candidate);
+    if (directUrl) {
+      urls.add(directUrl);
+    }
+  }
+  return [...urls];
+}
+
 function extractTweetUrls(post) {
   const candidates = [];
   for (const [text, entities] of [
@@ -52,21 +73,53 @@ function extractTweetUrls(post) {
     }
   }
 
-  const urls = new Set();
-  for (const candidate of candidates) {
-    TWEET_LINK_PATTERN.lastIndex = 0;
-    for (const match of String(candidate).matchAll(TWEET_LINK_PATTERN)) {
-      const url = normalizeTweetUrl(match[0]);
-      if (url) {
-        urls.add(url);
+  return collectTweetUrls(candidates);
+}
+
+function extractTweetUrlsFromExport(exportData) {
+  const messages = Array.isArray(exportData?.messages) ? exportData.messages : [];
+  const candidates = [];
+
+  for (const msg of messages) {
+    if (!msg || typeof msg !== "object") {
+      continue;
+    }
+    if (typeof msg.text === "string") {
+      candidates.push(msg.text);
+    } else if (Array.isArray(msg.text)) {
+      for (const part of msg.text) {
+        if (typeof part === "string") {
+          candidates.push(part);
+        } else if (part && typeof part === "object") {
+          if (part.href) {
+            candidates.push(part.href);
+          }
+          if (part.text) {
+            candidates.push(part.text);
+          }
+        }
       }
     }
-    const directUrl = normalizeTweetUrl(candidate);
-    if (directUrl) {
-      urls.add(directUrl);
+
+    if (Array.isArray(msg.text_entities)) {
+      for (const entity of msg.text_entities) {
+        if (entity && typeof entity === "object") {
+          if (entity.href) {
+            candidates.push(entity.href);
+          }
+          if (entity.text) {
+            candidates.push(entity.text);
+          }
+        }
+      }
+    }
+
+    if (typeof msg.caption === "string") {
+      candidates.push(msg.caption);
     }
   }
-  return [...urls];
+
+  return collectTweetUrls(candidates);
 }
 
 function matchesChannel(chat, channelId) {
@@ -225,5 +278,6 @@ module.exports = {
   createTelegramApi,
   createTelegramPoller,
   extractTweetUrls,
+  extractTweetUrlsFromExport,
   processTelegramUpdate
 };
