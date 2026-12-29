@@ -111,14 +111,18 @@ function createGramJsClient({ apiId, apiHash, session }) {
     Number(apiId),
     apiHash,
     {
-      connectionRetries: 5,
+      connectionRetries: Infinity,
+      retryDelay: DEFAULT_RETRY_DELAY_MS,
       baseLogger: new Logger(LogLevel.WARN)
     }
   );
 
   return {
     async connect() {
-      await client.connect();
+      const connected = await client.connect();
+      if (!connected) {
+        throw new Error("Telegram client could not connect");
+      }
       const authorized = await client.checkAuthorization();
       if (!authorized) {
         await client.disconnect();
@@ -126,6 +130,15 @@ function createGramJsClient({ apiId, apiHash, session }) {
         error.fatal = true;
         throw error;
       }
+    },
+    async ensureConnected() {
+      if (client.connected) {
+        return true;
+      }
+      if (client._sender?.isReconnecting || client._sender?.isConnecting) {
+        return false;
+      }
+      return Boolean(await client.connect());
     },
     disconnect: () => client.disconnect(),
     getInputEntity: (peer) => client.getInputEntity(peer),
@@ -176,6 +189,13 @@ function createTelegramClientSync({
   async function syncOnce() {
     if (!running || !channelEntity) {
       return;
+    }
+
+    if (typeof client.ensureConnected === "function") {
+      const connected = await client.ensureConnected();
+      if (!connected) {
+        return;
+      }
     }
 
     while (running) {

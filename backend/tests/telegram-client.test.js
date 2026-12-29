@@ -252,3 +252,66 @@ test("createTelegramClientSync retries startup after network error and stops on 
 
   await assert.rejects(fatalSync.start(), /not authorized/);
 });
+
+test("createTelegramClientSync skips sync while reconnecting and resumes once connected again", async () => {
+  let savedMessageId = 10;
+  let connected = false;
+  let fetchCalls = 0;
+  let ensureCalls = 0;
+  const importedUrls = [];
+  const warnings = [];
+
+  const sync = createTelegramClientSync({
+    apiId: 12345,
+    apiHash: "hash",
+    session: "session",
+    channelId: "@KeepX_input",
+    getLastMessageId: async () => savedMessageId,
+    saveLastMessageId: async (id) => {
+      savedMessageId = id;
+    },
+    importTweets: async (urls) => {
+      importedUrls.push(...urls);
+      return urls.map((url) => ({ url, ok: true }));
+    },
+    client: {
+      connect: async () => {},
+      disconnect: async () => {},
+      ensureConnected: async () => {
+        ensureCalls += 1;
+        if (ensureCalls === 2) {
+          throw new Error("reconnect failed");
+        }
+        return connected;
+      },
+      getInputEntity: async () => ({ peer: "@KeepX_input" }),
+      fetchMessagesAfter: async (_entity, minId) => {
+        fetchCalls += 1;
+        return minId < 15 ? [{ id: 15, message: "https://x.com/back/status/15" }] : [];
+      },
+      onNewMessage: () => () => {}
+    },
+    logger: { log: () => {}, warn: (msg) => warnings.push(msg) },
+    syncIntervalMs: 0,
+    retryDelayMs: 1
+  });
+
+  // Startet waehrend Verbindung kurzzeitig im Reconnect ist
+  await sync.start();
+  assert.equal(fetchCalls, 0);
+  assert.equal(savedMessageId, 10);
+
+  // Fehler beim Reconnect blockiert nachfolgende Syncs nicht
+  await sync.triggerSync();
+  assert.equal(fetchCalls, 0);
+  assert.equal(warnings.length, 1);
+
+  // Nach Wiederherstellung der Verbindung werden verpasste Nachrichten nachgeholt
+  connected = true;
+  await sync.triggerSync();
+  assert.equal(fetchCalls, 1);
+  assert.equal(savedMessageId, 15);
+  assert.deepEqual(importedUrls, ["https://x.com/back/status/15"]);
+
+  await sync.stop();
+});
